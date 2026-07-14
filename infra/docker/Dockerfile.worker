@@ -1,0 +1,19 @@
+FROM python:3.12-slim
+
+WORKDIR /app
+
+RUN apt-get update && apt-get install -y --no-install-recommends \
+    build-essential libpq-dev \
+    && rm -rf /var/lib/apt/lists/*
+
+COPY requirements.txt .
+RUN pip install --no-cache-dir -r requirements.txt
+
+COPY apps/worker ./apps/worker
+COPY apps/api ./apps/api
+COPY packages ./packages
+COPY apps/__init__.py ./apps/__init__.py
+
+# Runs both the worker and beat scheduler for the starter; split these into
+# two separate deployments/containers once you need independent scaling.
+CMD ["sh", "-c", "celery -A apps.worker.celery_app worker --beat --loglevel=info"]
