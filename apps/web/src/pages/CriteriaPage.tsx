@@ -53,17 +53,25 @@ function ListField({
 export default function CriteriaPage() {
   const queryClient = useQueryClient()
   const [form, setForm] = useState<JobCriteriaConfig>(EMPTY)
+  const [editingId, setEditingId] = useState<string | null>(null)
 
   const { data: criteriaList } = useQuery({
     queryKey: ['criteria'],
     queryFn: () => api.listCriteria(),
   })
 
-  const createMutation = useMutation({
-    mutationFn: () => api.createCriteria(form),
+  const submitMutation = useMutation({
+    mutationFn: () => {
+      if (editingId) {
+        return api.updateCriteria(editingId, form)
+      } else {
+        return api.createCriteria(form)
+      }
+    },
     onSuccess: () => {
       queryClient.invalidateQueries({ queryKey: ['criteria'] })
       setForm(EMPTY)
+      setEditingId(null)
     },
   })
 
@@ -95,16 +103,27 @@ export default function CriteriaPage() {
                   <h3 className="font-bold text-base text-ink">{c.config.title}</h3>
                   <p className="mt-0.5 text-[10px] text-muted font-mono">ID: {c.id.substring(0, 8)}...</p>
                 </div>
-                <button
-                  onClick={() =>
-                    api.deactivateCriteria(c.id).then(() =>
-                      queryClient.invalidateQueries({ queryKey: ['criteria'] }),
-                    )
-                  }
-                  className="rounded-lg border border-red-500/20 bg-red-500/5 px-2.5 py-1 text-xs font-semibold text-red-400 hover:bg-red-500/10 hover:border-red-500/40 transition-all"
-                >
-                  Deactivate
-                </button>
+                <div className="flex gap-2">
+                  <button
+                    onClick={() => {
+                      setForm(c.config)
+                      setEditingId(c.id)
+                    }}
+                    className="rounded-lg border border-indigo-500/20 bg-indigo-500/5 px-2.5 py-1 text-xs font-semibold text-indigo-400 hover:bg-indigo-500/10 hover:border-indigo-500/40 transition-all"
+                  >
+                    Edit
+                  </button>
+                  <button
+                    onClick={() =>
+                      api.deactivateCriteria(c.id).then(() =>
+                        queryClient.invalidateQueries({ queryKey: ['criteria'] }),
+                      )
+                    }
+                    className="rounded-lg border border-red-500/20 bg-red-500/5 px-2.5 py-1 text-xs font-semibold text-red-400 hover:bg-red-500/10 hover:border-red-500/40 transition-all"
+                  >
+                    Deactivate
+                  </button>
+                </div>
               </div>
 
               <div className="mt-4 space-y-2.5 text-xs border-t border-border/40 pt-4">
@@ -159,16 +178,21 @@ export default function CriteriaPage() {
       {/* New criteria set form */}
       <section className="space-y-6">
         <div>
-          <h2 className="text-xl font-bold tracking-tight text-ink">New Criteria Set</h2>
+          <h2 className="text-xl font-bold tracking-tight text-ink">
+            {editingId ? 'Edit Criteria Set' : 'New Criteria Set'}
+          </h2>
           <p className="mt-1 text-xs text-muted">
-            Configure target job requirements, thresholds, and scoring weights.
+            {editingId
+              ? `Modifying parameters for: ${form.title}`
+              : 'Configure target job requirements, thresholds, and scoring weights.'}
           </p>
         </div>
 
         <form
+          key={editingId || 'new'}
           onSubmit={(e) => {
             e.preventDefault()
-            createMutation.mutate()
+            submitMutation.mutate()
           }}
           className="space-y-5 rounded-xl border border-border bg-surface p-6 shadow-sm"
         >
@@ -305,14 +329,30 @@ export default function CriteriaPage() {
             </span>
           </div>
 
-          <button
-            type="submit"
-            disabled={createMutation.isPending || Math.abs(weightsSum - 1.0) > 0.0001}
-            className="w-full rounded-lg bg-accent px-4 py-2.5 text-sm font-semibold text-white hover:bg-accent/90 disabled:opacity-50 transition-colors shadow-md shadow-accent/10"
-          >
-            Create Criteria Set
-          </button>
-          {createMutation.isError && (
+          <div className="flex gap-3">
+            {editingId && (
+              <button
+                type="button"
+                onClick={() => {
+                  setForm(EMPTY)
+                  setEditingId(null)
+                }}
+                className="flex-1 rounded-lg border border-zinc-850 bg-surface px-4 py-2.5 text-sm font-semibold text-muted hover:text-ink transition-colors"
+              >
+                Cancel
+              </button>
+            )}
+            <button
+              type="submit"
+              disabled={submitMutation.isPending || Math.abs(weightsSum - 1.0) > 0.0001}
+              className={`rounded-lg bg-accent px-4 py-2.5 text-sm font-semibold text-white hover:bg-accent/90 disabled:opacity-50 transition-colors shadow-md shadow-accent/10 ${
+                editingId ? 'flex-[2]' : 'w-full'
+              }`}
+            >
+              {submitMutation.isPending ? 'Saving...' : editingId ? 'Save Changes' : 'Create Criteria Set'}
+            </button>
+          </div>
+          {submitMutation.isError && (
             <p className="text-xs text-red-400 text-center">Failed to save — check the API logs.</p>
           )}
         </form>

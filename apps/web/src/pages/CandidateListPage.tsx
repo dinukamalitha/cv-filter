@@ -6,7 +6,7 @@ import DecisionBadge from '../components/DecisionBadge'
 
 const FILTERS: { label: string; value: Decision | 'all' }[] = [
   { label: 'All', value: 'all' },
-  { label: 'Advance', value: 'advance' },
+  { label: 'Qualified', value: 'advance' },
   { label: 'Needs review', value: 'review' },
   { label: 'Rejected', value: 'rejected' },
 ]
@@ -39,6 +39,8 @@ function StatCard({
 
 export default function CandidateListPage() {
   const [filter, setFilter] = useState<Decision | 'all'>('all')
+  const [currentPage, setCurrentPage] = useState(1)
+  const pageSize = 5
 
   const { data: allCandidates = [], isLoading, isError } = useQuery({
     queryKey: ['candidates'],
@@ -54,6 +56,12 @@ export default function CandidateListPage() {
     filter === 'all'
       ? allCandidates
       : allCandidates.filter((c) => c.decision === filter)
+
+  const totalPages = Math.ceil(filteredCandidates.length / pageSize) || 1
+  const paginatedCandidates = filteredCandidates.slice(
+    (currentPage - 1) * pageSize,
+    currentPage * pageSize
+  )
 
   const getScoreBadgeClass = (score: number | null) => {
     if (score === null) return 'text-zinc-500 bg-zinc-500/10 border-zinc-700/50'
@@ -86,7 +94,7 @@ export default function CandidateListPage() {
           }
         />
         <StatCard
-          label="Passed AI Screen"
+          label="Qualified"
           value={advanceCount}
           bgColor="bg-emerald-500/10"
           textColor="text-emerald-400"
@@ -121,14 +129,17 @@ export default function CandidateListPage() {
       </div>
 
       {/* Filter and Content Controls */}
-      <div className="flex items-center justify-between border-t border-border/40 pt-4">
+      <div className="flex items-center justify-center border-t border-border/40 pt-4">
         <div className="flex items-center gap-1.5 rounded-full border border-border bg-surface p-1 shadow-sm">
           {FILTERS.map((f) => {
             const isActive = filter === f.value
             return (
               <button
                 key={f.value}
-                onClick={() => setFilter(f.value)}
+                onClick={() => {
+                  setFilter(f.value)
+                  setCurrentPage(1)
+                }}
                 className={`rounded-full px-4 py-1.5 text-xs font-semibold transition-all duration-200 ${
                   isActive
                     ? 'bg-accent text-white shadow-md shadow-accent/20'
@@ -184,11 +195,12 @@ export default function CandidateListPage() {
                   <th className="px-5 py-4">Received</th>
                   <th className="px-5 py-4">Criteria Evaluations</th>
                   <th className="px-5 py-4 text-center">Score</th>
+                  <th className="px-5 py-4 text-center">Reviewer</th>
                   <th className="px-5 py-4 text-right">Latest Decision</th>
                 </tr>
               </thead>
               <tbody className="divide-y divide-border/50">
-                {filteredCandidates.map((c) => (
+                {paginatedCandidates.map((c) => (
                   <tr key={c.id} className="transition-colors hover:bg-paper/40 group">
                     <td className="px-5 py-4">
                       <div className="flex flex-col">
@@ -214,18 +226,9 @@ export default function CandidateListPage() {
                           c.evaluations.map((ev) => (
                             <div
                               key={ev.title}
-                              className="inline-flex items-center gap-1.5 rounded-lg border border-border bg-paper/80 px-2.5 py-1 text-xs"
+                              className="inline-flex items-center rounded-lg border border-border bg-paper/80 px-2.5 py-1 text-xs"
                             >
                               <span className="font-semibold text-zinc-300">{ev.title}</span>
-                              <span className="h-3 w-px bg-border"></span>
-                              <span className="font-mono font-medium text-muted">{ev.overall_score}</span>
-                              <span className="h-1 w-1 rounded-full bg-border"></span>
-                              <span className={`text-[10px] font-semibold uppercase ${
-                                ev.decision === 'advance' ? 'text-emerald-400' :
-                                ev.decision === 'review' ? 'text-amber-400' : 'text-red-400'
-                              }`}>
-                                {ev.decision}
-                              </span>
                             </div>
                           ))
                         ) : (
@@ -242,6 +245,9 @@ export default function CandidateListPage() {
                         <span className="text-muted font-mono">—</span>
                       )}
                     </td>
+                    <td className="px-5 py-4 text-center whitespace-nowrap text-xs text-muted font-semibold">
+                      {c.reviewer || '—'}
+                    </td>
                     <td className="px-5 py-4 text-right whitespace-nowrap">
                       <DecisionBadge decision={c.decision} />
                     </td>
@@ -250,8 +256,41 @@ export default function CandidateListPage() {
               </tbody>
             </table>
           </div>
+
+          {/* Pagination Controls */}
+          {totalPages > 1 && (
+            <div className="flex items-center justify-between border-t border-border bg-paper/30 px-5 py-4 text-xs">
+              <div className="text-muted font-medium">
+                Showing <span className="font-semibold text-ink">{(currentPage - 1) * pageSize + 1}</span> to{' '}
+                <span className="font-semibold text-ink">
+                  {Math.min(currentPage * pageSize, filteredCandidates.length)}
+                </span>{' '}
+                of <span className="font-semibold text-ink">{filteredCandidates.length}</span> candidates
+              </div>
+              <div className="flex items-center gap-3">
+                <button
+                  onClick={() => setCurrentPage((p) => Math.max(p - 1, 1))}
+                  disabled={currentPage === 1}
+                  className="rounded-lg border border-border bg-surface px-3 py-1.5 font-semibold text-ink hover:bg-paper disabled:opacity-40 transition-colors"
+                >
+                  Previous
+                </button>
+                <span className="font-semibold text-muted font-mono">
+                  Page {currentPage} of {totalPages}
+                </span>
+                <button
+                  onClick={() => setCurrentPage((p) => Math.min(p + 1, totalPages))}
+                  disabled={currentPage === totalPages}
+                  className="rounded-lg border border-border bg-surface px-3 py-1.5 font-semibold text-ink hover:bg-paper disabled:opacity-40 transition-colors"
+                >
+                  Next
+                </button>
+              </div>
+            </div>
+          )}
         </div>
       )}
     </div>
   )
 }
+

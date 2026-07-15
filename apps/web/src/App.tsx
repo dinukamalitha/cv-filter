@@ -1,4 +1,6 @@
 import { NavLink, Route, Routes } from 'react-router-dom'
+import { useQuery } from '@tanstack/react-query'
+import { api } from './lib/api'
 import CandidateListPage from './pages/CandidateListPage'
 import CandidateDetailPage from './pages/CandidateDetailPage'
 import CriteriaPage from './pages/CriteriaPage'
@@ -21,6 +23,17 @@ function NavItem({ to, label }: { to: string; label: string }) {
 }
 
 export default function App() {
+  const { data: scanStatus } = useQuery({
+    queryKey: ['scanning'],
+    queryFn: () => api.getScanning(),
+    refetchInterval: 5000,
+    refetchIntervalInBackground: true,
+    initialData: { scanning: false },
+    staleTime: 0,
+  })
+
+  const isScreeningLive = scanStatus.scanning === true
+
   return (
     <div className="min-h-screen bg-paper text-ink selection:bg-accent/30">
       <header className="sticky top-0 z-50 border-b border-border/60 bg-surface/80 backdrop-blur-md">
@@ -36,13 +49,15 @@ export default function App() {
               <h1 className="text-md font-bold tracking-tight bg-gradient-to-r from-white via-zinc-200 to-indigo-300 bg-clip-text text-transparent">
                 Agentic CV Filter
               </h1>
-              <div className="flex items-center gap-1.5 rounded-full border border-advance/20 bg-advance/5 px-2 py-0.5 text-[10px] font-medium text-advance">
-                <span className="relative flex h-1.5 w-1.5">
-                  <span className="animate-ping absolute inline-flex h-full w-full rounded-full bg-advance opacity-75"></span>
-                  <span className="relative inline-flex rounded-full h-1.5 w-1.5 bg-advance"></span>
-                </span>
-                <span>Screening Live</span>
-              </div>
+              {isScreeningLive && (
+                <div className="flex items-center gap-1.5 rounded-full border border-advance/20 bg-advance/5 px-2 py-0.5 text-[10px] font-medium text-advance">
+                  <span className="relative flex h-1.5 w-1.5">
+                    <span className="animate-ping absolute inline-flex h-full w-full rounded-full bg-advance opacity-75"></span>
+                    <span className="relative inline-flex rounded-full h-1.5 w-1.5 bg-advance"></span>
+                  </span>
+                  <span>Screening Live</span>
+                </div>
+              )}
             </div>
           </div>
           <nav className="flex gap-1.5">

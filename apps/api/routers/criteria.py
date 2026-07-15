@@ -31,6 +31,23 @@ def create_criteria(body: CriteriaCreate, db: Session = Depends(get_db)):
     return row
 
 
+@router.put("/{criteria_id}", response_model=CriteriaOut)
+def update_criteria(criteria_id: str, body: CriteriaCreate, db: Session = Depends(get_db)):
+    if not body.config.weights_sum_ok():
+        raise HTTPException(status_code=400, detail="Scoring weights must sum to 1.0")
+
+    row = db.get(JobCriteriaORM, criteria_id)
+    if not row:
+        raise HTTPException(status_code=404, detail="Criteria not found")
+
+    row.title = body.config.title
+    row.config = body.config.model_dump()
+    db.add(row)
+    db.commit()
+    db.refresh(row)
+    return row
+
+
 @router.delete("/{criteria_id}")
 def deactivate_criteria(criteria_id: str, db: Session = Depends(get_db)):
     row = db.get(JobCriteriaORM, criteria_id)
@@ -40,3 +57,4 @@ def deactivate_criteria(criteria_id: str, db: Session = Depends(get_db)):
     db.add(row)
     db.commit()
     return {"status": "ok"}
+

@@ -19,6 +19,7 @@ class EvaluationOut(BaseModel):
     overall_score: int
     decision: str
     reviewer_override: str | None
+    reviewer_name: str | None = None
     evaluated_at: datetime
     criteria: JobCriteriaInfo
 
@@ -42,6 +43,7 @@ class CandidateListItem(BaseModel):
     received_at: datetime
     overall_score: int | None = None
     decision: str | None = None
+    reviewer: str | None = None
     evaluations: list[EvaluatedCriteriaInfo] = []
 
     class Config:

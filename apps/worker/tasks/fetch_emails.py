@@ -9,7 +9,7 @@ import os
 
 from apps.worker.celery_app import celery_app
 from apps.api.db import SessionLocal
-from apps.api.models.orm import JobCriteriaORM
+from apps.api.models.orm import CandidateORM, JobCriteriaORM
 from sqlalchemy import select
 
 logger = logging.getLogger(__name__)
@@ -122,8 +122,22 @@ def poll_inbox() -> int:
                 content_hash = hashlib.sha256(payload).hexdigest()
                 source_email_id = f"{sender}:{content_hash}"
 
-                from apps.worker.tasks.process_cv import process_cv
+                # Check if this CV attachment was already processed
+                db_check = SessionLocal()
+                try:
+                    already_processed = db_check.execute(
+                        select(CandidateORM).where(CandidateORM.source_email_id == source_email_id)
+                    ).scalar_one_or_none()
+                finally:
+                    db_check.close()
 
+                if already_processed:
+                    logger.info(
+                        "CV already processed (source_email_id=%s). Marking as read and skipping.",
+                        source_email_id,
+                    )
+                    continue  # will be marked Seen at end of message loop
+                from apps.worker.tasks.process_cv import process_cv
                 process_cv.apply_async(
                     kwargs={
                         "file_bytes_hex": payload.hex(),

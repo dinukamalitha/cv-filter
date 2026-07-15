@@ -52,6 +52,7 @@ class EvaluationORM(Base):
     overall_score: Mapped[int] = mapped_column(Integer, nullable=False)
     decision: Mapped[str] = mapped_column(String, nullable=False)  # advance | review | rejected
     reviewer_override: Mapped[str | None] = mapped_column(String, nullable=True)
+    reviewer_name: Mapped[str | None] = mapped_column(String, nullable=True)
     evaluated_at: Mapped[datetime] = mapped_column(
         DateTime(timezone=True), server_default=func.now()
     )

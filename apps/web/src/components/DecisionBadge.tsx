@@ -7,16 +7,16 @@ const STYLES: Record<Decision, string> = {
 }
 
 const LABELS: Record<Decision, string> = {
-  advance: '⚡ Advance',
-  review: '🔍 Needs review',
-  rejected: '❌ Rejected',
+  advance: 'Qualified',
+  review: 'Needs review',
+  rejected: 'Rejected',
 }
 
 export default function DecisionBadge({ decision }: { decision: Decision | null }) {
   if (!decision) {
     return (
       <span className="inline-flex items-center rounded-full border border-zinc-700/50 bg-zinc-500/10 px-2.5 py-0.5 text-xs font-semibold text-zinc-400">
-        ⏳ Pending
+        Pending
       </span>
     )
   }

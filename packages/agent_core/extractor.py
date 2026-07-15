@@ -73,7 +73,13 @@ Return a single JSON object matching this shape:
   "objective_job_title": string or null
 }
 
-If a field is not present in the text, use an empty string / empty list /
+For years_experience:
+If the resume does not explicitly state the total years of experience, you MUST calculate/derive it by summing the durations of all professional positions listed in the work history (e.g., a position from 'Jan 2024 - Present' is 2.5 years, a position from 'Feb 2020 - Dec 2021' is 1.8 years).
+- Assume the current date is July 2026 for calculating durations up to 'Present'.
+- Do not double-count overlapping periods.
+- Return this derived value as a float/number (e.g., 6.3).
+
+If other fields are not present in the text, use an empty string / empty list /
 0 / null, never invent information. For objective_job_title, extract the dominant
 target job title or the candidate's core role (e.g. "Backend Engineer", "Frontend Developer").
 """

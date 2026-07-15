@@ -28,6 +28,7 @@ export default function CandidateDetailPage() {
   const { id } = useParams<{ id: string }>()
   const queryClient = useQueryClient()
   const [reviewer, setReviewer] = useState('')
+  const [reviewerError, setReviewerError] = useState<string | null>(null)
   const [selectedEvalId, setSelectedEvalId] = useState<string | null>(null)
 
   const { data: candidate, isLoading } = useQuery({
@@ -41,9 +42,18 @@ export default function CandidateDetailPage() {
   const effectiveDecision = selectedEval?.reviewer_override || selectedEval?.decision || null
 
   const overrideMutation = useMutation({
-    mutationFn: (decision: Decision) => api.overrideDecision(id!, decision, reviewer || 'unknown', selectedEval?.id),
+    mutationFn: (decision: Decision) => api.overrideDecision(id!, decision, reviewer.trim(), selectedEval?.id),
     onSuccess: () => queryClient.invalidateQueries({ queryKey: ['candidate', id] }),
   })
+
+  const handleOverride = (decision: Decision) => {
+    if (!reviewer || !reviewer.trim()) {
+      setReviewerError("Reviewer name is required to override the decision.")
+      return
+    }
+    setReviewerError(null)
+    overrideMutation.mutate(decision)
+  }
 
   if (isLoading) {
     return (
@@ -98,11 +108,10 @@ export default function CandidateDetailPage() {
               <button
                 key={ev.id}
                 onClick={() => setSelectedEvalId(ev.id)}
-                className={`rounded-lg px-4 py-2 text-xs font-semibold border transition-all ${
-                  isSelected
+                className={`rounded-lg px-4 py-2 text-xs font-semibold border transition-all ${isSelected
                     ? 'bg-accent/10 border-accent/30 text-accent shadow-[0_0_12px_rgba(99,102,241,0.1)]'
                     : 'border-zinc-800 bg-surface/50 text-muted hover:text-ink hover:border-zinc-700'
-                }`}
+                  }`}
               >
                 🎯 {ev.criteria?.title || 'Criteria'} · Score: {ev.overall_score}
               </button>
@@ -111,9 +120,9 @@ export default function CandidateDetailPage() {
         </div>
       )}
 
-      <div className="grid grid-cols-1 gap-6 lg:grid-cols-3">
-        {/* Left Column: Evaluation and Extracted Data */}
-        <section className="lg:col-span-2 space-y-6">
+      <div className="grid grid-cols-1 gap-6 lg:grid-cols-12">
+        {/* Left Column: Evaluation, Profile and Manual Decision Overrides */}
+        <section className="lg:col-span-7 space-y-6">
           {selectedEval && (
             <div className="rounded-xl border border-border bg-surface p-6 shadow-sm">
               <div className="mb-6 flex flex-col sm:flex-row sm:items-center sm:justify-between gap-2 border-b border-border/40 pb-4">
@@ -128,7 +137,7 @@ export default function CandidateDetailPage() {
                   })}
                 </span>
               </div>
-              
+
               <div className="space-y-4">
                 <ScoreRow label="Skills" value={selectedEval.scores.skills_score} />
                 <ScoreRow label="Experience" value={selectedEval.scores.experience_score} />
@@ -172,6 +181,59 @@ export default function CandidateDetailPage() {
             </div>
           )}
 
+          <div className="rounded-xl border border-border bg-surface p-6 shadow-sm">
+            <h3 className="mb-4 font-semibold text-lg text-ink">Reviewer Override</h3>
+
+            <div className="space-y-4">
+              <div>
+                <label className="mb-1.5 block text-xs font-semibold uppercase tracking-wider text-muted">Your Name</label>
+                <input
+                  type="text"
+                  placeholder="e.g. John Doe"
+                  value={reviewer}
+                  onChange={(e) => {
+                    setReviewer(e.target.value)
+                    if (e.target.value.trim()) {
+                      setReviewerError(null)
+                    }
+                  }}
+                  className={`w-full rounded-lg border bg-paper px-3.5 py-2 text-sm text-ink focus:outline-none focus:ring-1 ${reviewerError
+                      ? 'border-red-500/80 focus:border-red-500 focus:ring-red-500/30'
+                      : 'border-border focus:border-accent focus:ring-accent'
+                    }`}
+                />
+                {reviewerError && (
+                  <p className="mt-1.5 text-xs font-semibold text-red-400">{reviewerError}</p>
+                )}
+              </div>
+
+              <div className="flex flex-col gap-2 pt-2 border-t border-border/40">
+                <span className="text-[10px] font-semibold uppercase tracking-wider text-muted mb-1">Set Decision Override:</span>
+                <button
+                  onClick={() => handleOverride('advance')}
+                  disabled={overrideMutation.isPending}
+                  className="w-full rounded-lg border border-emerald-500/20 bg-emerald-500/5 px-4 py-2.5 text-xs font-bold text-emerald-400 transition-all hover:bg-emerald-500/10 hover:border-emerald-500/40 disabled:opacity-50"
+                >
+                  Mark as Qualified
+                </button>
+                <button
+                  onClick={() => handleOverride('review')}
+                  disabled={overrideMutation.isPending}
+                  className="w-full rounded-lg border border-amber-500/20 bg-amber-500/5 px-4 py-2.5 text-xs font-bold text-amber-400 transition-all hover:bg-amber-500/10 hover:border-amber-500/40 disabled:opacity-50"
+                >
+                  Mark for Review
+                </button>
+                <button
+                  onClick={() => handleOverride('rejected')}
+                  disabled={overrideMutation.isPending}
+                  className="w-full rounded-lg border border-red-500/20 bg-red-500/5 px-4 py-2.5 text-xs font-bold text-red-400 transition-all hover:bg-red-500/10 hover:border-red-500/40 disabled:opacity-50"
+                >
+                  Reject Candidate
+                </button>
+              </div>
+            </div>
+          </div>
+
           {extracted && (
             <div className="rounded-xl border border-border bg-surface p-6 shadow-sm">
               <h3 className="mb-4 font-semibold text-lg text-ink">Extracted Candidate Profile</h3>
@@ -204,62 +266,32 @@ export default function CandidateDetailPage() {
           )}
         </section>
 
-        {/* Right Column: Actions and CV Access */}
-        <aside className="space-y-4">
-          <div className="rounded-xl border border-border bg-surface p-6 shadow-sm">
-            <h3 className="mb-4 font-semibold text-lg text-ink">Reviewer Override</h3>
-            
-            <div className="space-y-4">
-              <div>
-                <label className="mb-1.5 block text-xs font-semibold uppercase tracking-wider text-muted">Your Name</label>
-                <input
-                  type="text"
-                  placeholder="e.g. John Doe"
-                  value={reviewer}
-                  onChange={(e) => setReviewer(e.target.value)}
-                  className="w-full rounded-lg border border-border bg-paper px-3.5 py-2 text-sm text-ink focus:border-accent focus:outline-none focus:ring-1 focus:ring-accent"
-                />
-              </div>
-
-              <div className="flex flex-col gap-2 pt-2 border-t border-border/40">
-                <span className="text-[10px] font-semibold uppercase tracking-wider text-muted mb-1">Set Decision Override:</span>
-                <button
-                  onClick={() => overrideMutation.mutate('advance')}
-                  disabled={overrideMutation.isPending}
-                  className="w-full rounded-lg border border-emerald-500/20 bg-emerald-500/5 px-4 py-2.5 text-xs font-bold text-emerald-400 transition-all hover:bg-emerald-500/10 hover:border-emerald-500/40 disabled:opacity-50"
-                >
-                  ⚡ Advance Candidate
-                </button>
-                <button
-                  onClick={() => overrideMutation.mutate('review')}
-                  disabled={overrideMutation.isPending}
-                  className="w-full rounded-lg border border-amber-500/20 bg-amber-500/5 px-4 py-2.5 text-xs font-bold text-amber-400 transition-all hover:bg-amber-500/10 hover:border-amber-500/40 disabled:opacity-50"
-                >
-                  🔍 Mark for Review
-                </button>
-                <button
-                  onClick={() => overrideMutation.mutate('rejected')}
-                  disabled={overrideMutation.isPending}
-                  className="w-full rounded-lg border border-red-500/20 bg-red-500/5 px-4 py-2.5 text-xs font-bold text-red-400 transition-all hover:bg-red-500/10 hover:border-red-500/40 disabled:opacity-50"
-                >
-                  ❌ Reject Candidate
-                </button>
-              </div>
+        {/* Right Column: CV Preview Panel */}
+        <section className="lg:col-span-5 h-[calc(100vh-140px)] sticky top-24">
+          <div className="h-full rounded-xl border border-border bg-surface overflow-hidden flex flex-col">
+            <div className="border-b border-border/40 px-4 py-3 bg-paper/50 flex items-center justify-between">
+              <span className="text-xs font-semibold uppercase tracking-wider text-muted flex items-center gap-1.5">
+                <svg xmlns="http://www.w3.org/2000/svg" fill="none" viewBox="0 0 24 24" strokeWidth="2" stroke="currentColor" className="h-4 w-4">
+                  <path strokeLinecap="round" strokeLinejoin="round" d="M19.5 14.25v-2.625a3.375 3.375 0 0 0-3.375-3.375h-1.5A1.125 1.125 0 0 1 13.5 7.125v-1.5a3.375 3.375 0 0 0-3.375-3.375H8.25m2.25 0H5.625c-.621 0-1.125.504-1.125 1.125v17.25c0 .621.504 1.125 1.125 1.125h12.75c.621 0 1.125-.504 1.125-1.125V11.25a9 9 0 0 0-9-9Z" />
+                </svg>
+                Resume Preview
+              </span>
+              <a
+                href={`/api/candidates/${candidate.id}/file`}
+                target="_blank"
+                rel="noreferrer"
+                className="text-xs font-bold text-accent hover:underline flex items-center gap-1.5"
+              >
+                Open full file ↗
+              </a>
             </div>
+            <iframe
+              src={`/api/candidates/${candidate.id}/file`}
+              className="w-full flex-1 border-0 bg-zinc-900"
+              title="CV Document Viewer"
+            />
           </div>
-
-          <a
-            href={`/api/candidates/${candidate.id}/file`}
-            target="_blank"
-            rel="noreferrer"
-            className="flex items-center justify-center gap-2 rounded-xl border border-border bg-surface p-4 text-sm font-semibold text-indigo-400 shadow-sm transition-all hover:border-accent hover:bg-accentSoft/10"
-          >
-            <svg xmlns="http://www.w3.org/2000/svg" fill="none" viewBox="0 0 24 24" strokeWidth="2" stroke="currentColor" className="h-4.5 w-4.5">
-              <path strokeLinecap="round" strokeLinejoin="round" d="M19.5 14.25v-2.625a3.375 3.375 0 0 0-3.375-3.375h-1.5A1.125 1.125 0 0 1 13.5 7.125v-1.5a3.375 3.375 0 0 0-3.375-3.375H8.25m2.25 0H5.625c-.621 0-1.125.504-1.125 1.125v17.25c0 .621.504 1.125 1.125 1.125h12.75c.621 0 1.125-.504 1.125-1.125V11.25a9 9 0 0 0-9-9Z" />
-            </svg>
-            View original CV file
-          </a>
-        </aside>
+        </section>
       </div>
     </div>
   )
