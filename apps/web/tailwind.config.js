@@ -4,16 +4,16 @@ export default {
   theme: {
     extend: {
       colors: {
-        ink: "#1B2430",       // near-black slate, primary text
-        paper: "#F7F8FA",     // page background, cool off-white
-        surface: "#FFFFFF",
-        border: "#E2E5EA",
-        accent: "#2F6F5E",    // deep teal-green — deliberate, not the default terracotta
-        accentSoft: "#E7F0EC",
-        advance: "#2F6F5E",
-        review: "#B8792B",
-        rejected: "#9B3B3B",
-        muted: "#6B7280",
+        ink: "#F4F4F5",       // zinc-100 primary text
+        paper: "#09090B",     // zinc-950 dark background
+        surface: "#18181B",   // zinc-900 card surface
+        border: "#27272A",    // zinc-800 border
+        accent: "#6366F1",    // Indigo primary accent
+        accentSoft: "rgba(99, 102, 241, 0.15)", // translucent soft indigo background
+        advance: "#10B981",   // Emerald green
+        review: "#F59E0B",    // Amber yellow
+        rejected: "#EF4444",  // Rose red
+        muted: "#A1A1AA",     // zinc-400 secondary text
       },
       fontFamily: {
         display: ["'IBM Plex Sans'", "system-ui", "sans-serif"],

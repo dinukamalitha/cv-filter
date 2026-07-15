@@ -8,6 +8,9 @@ import logging
 import os
 
 from apps.worker.celery_app import celery_app
+from apps.api.db import SessionLocal
+from apps.api.models.orm import JobCriteriaORM
+from sqlalchemy import select
 
 logger = logging.getLogger(__name__)
 
@@ -47,7 +50,17 @@ def poll_inbox() -> int:
     try:
         imap.login(user, password)
         imap.select(mailbox)
-        status, data = imap.search(None, "UNSEEN", "SUBJECT", '"CV Review -"')
+
+        # Get active criteria first to match subjects against them
+        db = SessionLocal()
+        try:
+            active_criteria = db.execute(
+                select(JobCriteriaORM).where(JobCriteriaORM.is_active.is_(True))
+            ).scalars().all()
+        finally:
+            db.close()
+
+        status, data = imap.search(None, "UNSEEN", "SUBJECT", '"Application for the position"')
         if status != "OK":
             logger.warning("IMAP search failed: %s", status)
             return 0
@@ -65,8 +78,32 @@ def poll_inbox() -> int:
             msg = email.message_from_bytes(msg_data[0][1])
             
             subject = decode_mime_header(msg.get("Subject", ""))
-            if not subject.startswith("CV Review -"):
-                imap.store(num, "+FLAGS", "\\Seen")
+            subject_lower = subject.lower()
+            prefix_lower = "application for the position "
+            if not subject_lower.startswith(prefix_lower):
+                imap.store(num, "-FLAGS", "\\Seen")
+                continue
+
+            job_title = subject[len(prefix_lower):].strip()
+            if not job_title:
+                imap.store(num, "-FLAGS", "\\Seen")
+                continue
+
+            # Check if there is a matching job criteria
+            job_title_clean = job_title.lower().strip()
+            has_matching = False
+            for criteria in active_criteria:
+                title_clean = criteria.title.lower().strip()
+                if title_clean in job_title_clean or job_title_clean in title_clean:
+                    has_matching = True
+                    break
+
+            if not has_matching:
+                logger.info(
+                    "No matching active job criteria for job title '%s'. Leaving email unread.",
+                    job_title,
+                )
+                imap.store(num, "-FLAGS", "\\Seen")
                 continue
 
             sender = msg.get("From", "")
@@ -93,6 +130,7 @@ def poll_inbox() -> int:
                         "filename": filename,
                         "sender": sender,
                         "source_email_id": source_email_id,
+                        "job_title": job_title,
                     },
                     countdown=dispatched * 20,  # stagger execution by 20 seconds to avoid rate limits
                 )

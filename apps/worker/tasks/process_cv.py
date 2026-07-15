@@ -18,10 +18,10 @@ logger = logging.getLogger(__name__)
 
 
 def find_matching_criteria(
-    objective_title: str | None, active_criteria: list[JobCriteriaORM]
+    objective_title: str | None, active_criteria: list[JobCriteriaORM], fallback_to_all: bool = True
 ) -> list[JobCriteriaORM]:
     if not objective_title:
-        return active_criteria
+        return active_criteria if fallback_to_all else []
 
     objective_clean = objective_title.lower().strip()
 
@@ -44,7 +44,10 @@ def find_matching_criteria(
                 matches.append(criteria)
                 break
 
-    return matches if matches else active_criteria
+    if matches:
+        return matches
+
+    return active_criteria if fallback_to_all else []
 
 
 @celery_app.task(
@@ -53,7 +56,13 @@ def find_matching_criteria(
     retry_backoff=True,
     retry_kwargs={"max_retries": 30},
 )
-def process_cv(file_bytes_hex: str, filename: str, sender: str, source_email_id: str) -> str | None:
+def process_cv(
+    file_bytes_hex: str,
+    filename: str,
+    sender: str,
+    source_email_id: str,
+    job_title: str | None = None,
+) -> str | None:
     """Run the full extract -> evaluate -> decide pipeline for one CV and
     persist the candidate + evaluations. Runs once per matching or all active
     job criteria sets.
@@ -70,9 +79,11 @@ def process_cv(file_bytes_hex: str, filename: str, sender: str, source_email_id:
 
         raw_file_url = upload_cv_file(file_bytes, filename)
 
-        active_criteria = db.execute(
-            select(JobCriteriaORM).where(JobCriteriaORM.is_active.is_(True))
-        ).scalars().all()
+        active_criteria = list(
+            db.execute(
+                select(JobCriteriaORM).where(JobCriteriaORM.is_active.is_(True))
+            ).scalars().all()
+        )
 
         if not active_criteria:
             logger.warning(
@@ -94,7 +105,14 @@ def process_cv(file_bytes_hex: str, filename: str, sender: str, source_email_id:
         profile = extract_candidate(truncated)
 
         # Match job title against criteria
-        matching_criteria = find_matching_criteria(profile.objective_job_title, active_criteria)
+        if job_title:
+            matching_criteria = find_matching_criteria(
+                job_title, active_criteria, fallback_to_all=False
+            )
+        else:
+            matching_criteria = find_matching_criteria(
+                profile.objective_job_title, active_criteria, fallback_to_all=True
+            )
 
         candidate = CandidateORM(
             email=profile.email or sender,
