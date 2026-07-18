@@ -1,4 +1,4 @@
-import { useState } from 'react'
+import { useEffect, useState } from 'react'
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import { api, JobCriteriaConfig } from '../lib/api'
 
@@ -28,16 +28,25 @@ function ListField({
   onChange: (v: string[]) => void
   placeholder: string
 }) {
+  const [raw, setRaw] = useState(() => value.join(', '))
+
+  // Sync display value when the parent resets or changes the field
+  useEffect(() => {
+    setRaw(value.join(', '))
+  // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [JSON.stringify(value)])
+
   return (
     <div>
       <label className="mb-1.5 block text-xs font-semibold uppercase tracking-wider text-muted">{label}</label>
       <input
         type="text"
         placeholder={placeholder}
-        defaultValue={value.join(', ')}
-        onBlur={(e) =>
+        value={raw}
+        onChange={(e) => setRaw(e.target.value)}
+        onBlur={() =>
           onChange(
-            e.target.value
+            raw
               .split(',')
               .map((s) => s.trim())
               .filter(Boolean),
@@ -54,6 +63,7 @@ export default function CriteriaPage() {
   const queryClient = useQueryClient()
   const [form, setForm] = useState<JobCriteriaConfig>(EMPTY)
   const [editingId, setEditingId] = useState<string | null>(null)
+  const [resetKey, setResetKey] = useState(0)
 
   const { data: criteriaList } = useQuery({
     queryKey: ['criteria'],
@@ -72,6 +82,7 @@ export default function CriteriaPage() {
       queryClient.invalidateQueries({ queryKey: ['criteria'] })
       setForm(EMPTY)
       setEditingId(null)
+      setResetKey((k) => k + 1)
     },
   })
 
@@ -189,7 +200,7 @@ export default function CriteriaPage() {
         </div>
 
         <form
-          key={editingId || 'new'}
+          key={editingId || `new-${resetKey}`}
           onSubmit={(e) => {
             e.preventDefault()
             submitMutation.mutate()

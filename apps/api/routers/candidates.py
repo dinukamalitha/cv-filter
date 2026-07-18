@@ -10,7 +10,6 @@ from apps.api.models.orm import CandidateORM, EvaluationORM
 from apps.api.schemas.candidate import CandidateDetail, CandidateListItem, OverrideRequest, EvaluatedCriteriaInfo
 import os
 import boto3
-from celery import Celery
 
 _s3_client = None
 
@@ -27,30 +26,31 @@ def get_s3_client():
 
 router = APIRouter(prefix="/candidates", tags=["candidates"])
 
-_celery_app = None
+import redis as redis_lib
 
-def get_celery_app() -> Celery:
-    global _celery_app
-    if _celery_app is None:
-        _celery_app = Celery(
-            "cv_filter",
-            broker=os.environ.get("REDIS_URL", "redis://localhost:6379/0"),
+_redis_client = None
+
+def get_redis() -> redis_lib.Redis:
+    global _redis_client
+    if _redis_client is None:
+        _redis_client = redis_lib.from_url(
+            os.environ.get("REDIS_URL", "redis://localhost:6379/0"),
+            decode_responses=True,
         )
-    return _celery_app
-
+    return _redis_client
 
 @router.get("/scanning")
 def is_scanning():
-    """Returns whether any process_cv Celery tasks are currently active."""
+    """Returns whether email-scanning or CV-processing is currently active.
+    State is tracked directly in Redis by the worker tasks — much more
+    reliable than querying the Celery inspector (which times out when workers
+    are busy with LLM calls).
+    """
     try:
-        app = get_celery_app()
-        inspector = app.control.inspect(timeout=1.0)
-        active_tasks = inspector.active() or {}
-        scanning = any(
-            task.get("name", "").endswith("process_cv")
-            for tasks in active_tasks.values()
-            for task in tasks
-        )
+        r = get_redis()
+        poll_active = r.exists("cv_filter:poll_active") > 0
+        cv_count = int(r.get("cv_filter:cv_processing_count") or 0)
+        scanning = poll_active or cv_count > 0
     except Exception:
         scanning = False
     return {"scanning": scanning}

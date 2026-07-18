@@ -1,5 +1,6 @@
+import { useEffect, useRef, useState } from 'react'
 import { NavLink, Route, Routes } from 'react-router-dom'
-import { useQuery } from '@tanstack/react-query'
+import { useQuery, useQueryClient } from '@tanstack/react-query'
 import { api } from './lib/api'
 import CandidateListPage from './pages/CandidateListPage'
 import CandidateDetailPage from './pages/CandidateDetailPage'
@@ -23,7 +24,8 @@ function NavItem({ to, label }: { to: string; label: string }) {
 }
 
 export default function App() {
-  const { data: scanStatus } = useQuery({
+  const queryClient = useQueryClient()
+  const { data: scanStatus, error: scanError } = useQuery({
     queryKey: ['scanning'],
     queryFn: () => api.getScanning(),
     refetchInterval: 5000,
@@ -33,6 +35,27 @@ export default function App() {
   })
 
   const isScreeningLive = scanStatus.scanning === true
+
+  // Linger: keep the badge visible for 8 s after scanning stops so it stays
+  // on-screen until the candidates table has had time to refresh with results.
+  const [lingering, setLingering] = useState(false)
+  const prevScanningRef = useRef(false)
+
+  useEffect(() => {
+    const wasScanning = prevScanningRef.current
+    prevScanningRef.current = isScreeningLive
+
+    if (wasScanning && !isScreeningLive) {
+      // Scanning just finished — immediately refresh the candidates list
+      queryClient.invalidateQueries({ queryKey: ['candidates'] })
+      // Keep the badge on-screen while the table updates
+      setLingering(true)
+      const timer = setTimeout(() => setLingering(false), 2000)
+      return () => clearTimeout(timer)
+    }
+  }, [isScreeningLive, queryClient])
+
+  const showScreeningLive = isScreeningLive || lingering
 
   return (
     <div className="min-h-screen bg-paper text-ink selection:bg-accent/30">
@@ -49,13 +72,21 @@ export default function App() {
               <h1 className="text-md font-bold tracking-tight bg-gradient-to-r from-white via-zinc-200 to-indigo-300 bg-clip-text text-transparent">
                 Agentic CV Filter
               </h1>
-              {isScreeningLive && (
+              {showScreeningLive && (
                 <div className="flex items-center gap-1.5 rounded-full border border-advance/20 bg-advance/5 px-2 py-0.5 text-[10px] font-medium text-advance">
                   <span className="relative flex h-1.5 w-1.5">
                     <span className="animate-ping absolute inline-flex h-full w-full rounded-full bg-advance opacity-75"></span>
                     <span className="relative inline-flex rounded-full h-1.5 w-1.5 bg-advance"></span>
                   </span>
                   <span>Screening Live</span>
+                </div>
+              )}
+              {scanError && (
+                <div className="flex items-center gap-1.5 rounded-full border border-red-500/30 bg-red-500/10 px-2 py-0.5 text-[10px] font-medium text-red-400">
+                  <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 16 16" fill="currentColor" className="h-3 w-3 shrink-0">
+                    <path fillRule="evenodd" d="M8 15A7 7 0 1 0 8 1a7 7 0 0 0 0 14Zm0-4a.75.75 0 0 1 0 1.5.75.75 0 0 1 0-1.5Zm.75-5.25a.75.75 0 0 0-1.5 0v3a.75.75 0 0 0 1.5 0v-3Z" clipRule="evenodd" />
+                  </svg>
+                  <span>Scan status unavailable</span>
                 </div>
               )}
             </div>

@@ -1,7 +1,10 @@
 from __future__ import annotations
 
 import logging
+import os
+
 import openai
+import redis as redis_lib
 from sqlalchemy import select
 
 from apps.api.db import SessionLocal
@@ -15,6 +18,12 @@ from packages.agent_core.evaluator import evaluate_candidate
 from packages.agent_core.decision import decide
 
 logger = logging.getLogger(__name__)
+
+REDIS_URL = os.environ.get("REDIS_URL", "redis://redis:6379/0")
+
+
+def _redis() -> redis_lib.Redis:
+    return redis_lib.from_url(REDIS_URL, decode_responses=True)
 
 
 def find_matching_criteria(
@@ -73,17 +82,58 @@ def process_cv(
         existing = db.execute(
             select(CandidateORM).where(CandidateORM.source_email_id == source_email_id)
         ).scalar_one_or_none()
-        if existing:
-            logger.info("Duplicate CV (already processed): %s", source_email_id)
-            return existing.id
-
-        raw_file_url = upload_cv_file(file_bytes, filename)
 
         active_criteria = list(
             db.execute(
                 select(JobCriteriaORM).where(JobCriteriaORM.is_active.is_(True))
             ).scalars().all()
         )
+
+        if existing:
+            # Candidate already stored — check if any active criteria still need evaluation
+            evaluated_criteria_ids = {e.job_criteria_id for e in existing.evaluations}
+            criteria_to_run = [c for c in active_criteria if c.id not in evaluated_criteria_ids]
+
+            if not criteria_to_run:
+                logger.info(
+                    "CV fully evaluated against all active criteria (source_email_id=%s). Skipping.",
+                    source_email_id,
+                )
+                return existing.id
+
+            logger.info(
+                "Re-evaluating existing candidate %s against %d new criteria set(s).",
+                existing.id, len(criteria_to_run),
+            )
+            # Reuse stored profile; skip re-extraction and re-upload
+            from packages.agent_core.extractor import CandidateProfile
+            profile = CandidateProfile(**(existing.extracted_data or {}))
+            candidate = existing
+
+            for criteria_row in criteria_to_run:
+                criteria = JobCriteria(**criteria_row.config)
+                evaluation_result = evaluate_candidate(profile, criteria)
+                decision_outcome = decide(evaluation_result, criteria)
+                evaluation = EvaluationORM(
+                    candidate_id=candidate.id,
+                    job_criteria_id=criteria_row.id,
+                    scores=evaluation_result.model_dump(),
+                    overall_score=evaluation_result.overall_score,
+                    decision=decision_outcome,
+                )
+                db.add(evaluation)
+
+            db.commit()
+            db.refresh(candidate)
+            logger.info(
+                "Added %d evaluation(s) to existing candidate %s.",
+                len(criteria_to_run), candidate.id,
+            )
+            return candidate.id
+
+        # ── New candidate ──────────────────────────────────────────────────
+
+        raw_file_url = upload_cv_file(file_bytes, filename)
 
         if not active_criteria:
             logger.warning(
@@ -150,3 +200,12 @@ def process_cv(
         return candidate.id
     finally:
         db.close()
+        # Decrement the shared CV processing counter so the scanning badge
+        # disappears as soon as the last CV in a batch finishes.
+        try:
+            r = _redis()
+            remaining = r.decr("cv_filter:cv_processing_count")
+            if remaining <= 0:
+                r.delete("cv_filter:cv_processing_count")
+        except Exception:
+            pass
